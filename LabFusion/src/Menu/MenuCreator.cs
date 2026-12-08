@@ -12,6 +12,10 @@ using LabFusion.Utilities;
 using LabFusion.UI.Popups;
 using LabFusion.Marrow.Pool;
 
+using MelonLoader;
+
+using System.Collections;
+
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -38,9 +42,85 @@ public static class MenuCreator
 
     public static void CreateMenu()
     {
+        // The UI rig is rebuilt every level, so reset the old menu state
+        MenuGameObject = null;
+        _menuPageIndex = -1;
+        _isSpawningMenu = false;
+
         CreateMenuButton();
 
+        // Confusion: install the content automatically instead of waiting for a click
+        AutoInstallContent();
+    }
+
+    private static void AutoInstallContent()
+    {
+        var contentStatus = FusionPalletReferences.ValidateContentPallet();
+
+        if (contentStatus == FusionPalletReferences.PalletStatus.FOUND)
+        {
+            SpawnMenu();
+            return;
+        }
+
+        if (_isDownloadingContent)
+        {
+            return;
+        }
+
+        Notifier.Send(new Notification()
+        {
+            Title = "Installing Fusion Content",
+            Message = contentStatus == FusionPalletReferences.PalletStatus.OUTDATED
+                ? "Fusion Content is outdated! Auto-updating in the background..."
+                : "Fusion Content is missing! Auto-installing in the background...",
+            Type = NotificationType.INFORMATION,
+            SaveToMenu = false,
+            ShowPopup = true,
+            PopupLength = 4f,
+        });
+
+        DownloadContent();
+    }
+
+    private static IEnumerator CoWaitForContentThenSpawn()
+    {
+        // The warehouse can take a moment to register the new pallet after the download finishes
+        const float timeout = 30f;
+        float elapsed = 0f;
+
+        while (FusionPalletReferences.ValidateContentPallet() != FusionPalletReferences.PalletStatus.FOUND)
+        {
+            if (elapsed >= timeout)
+            {
+                Notifier.Send(new Notification()
+                {
+                    Title = "Fusion Content Not Loaded",
+                    Message = "Fusion Content downloaded but never loaded. Try restarting BONELAB!",
+                    Type = NotificationType.ERROR,
+                    SaveToMenu = false,
+                    ShowPopup = true,
+                    PopupLength = 6f,
+                });
+
+                yield break;
+            }
+
+            elapsed += Time.unscaledDeltaTime;
+            yield return null;
+        }
+
         SpawnMenu();
+
+        Notifier.Send(new Notification()
+        {
+            Title = "Fusion Content Installed",
+            Message = "Fusion Content is ready! You can open the Fusion menu now.",
+            Type = NotificationType.SUCCESS,
+            SaveToMenu = false,
+            ShowPopup = true,
+            PopupLength = 4f,
+        });
     }
 
     private static void CreateMenuButton()
@@ -81,6 +161,8 @@ public static class MenuCreator
     }
 
     private static bool _isDownloadingContent = false;
+
+    private static bool _isSpawningMenu = false;
 
     private static bool CheckFusionContent()
     {
@@ -154,8 +236,8 @@ public static class MenuCreator
                 return;
             }
 
-            // Now that the pallet is loaded, spawn the menu
-            SpawnMenu();
+            // Wait for the pallet to actually load before spawning the menu
+            MelonCoroutines.Start(CoWaitForContentThenSpawn());
         }
     }
 
@@ -166,20 +248,21 @@ public static class MenuCreator
             return;
         }
 
-        // Make sure the page has been spawned properly
+        // Content is installed but the menu never spawned, so spawn it now
         if (_menuPageIndex < 0)
         {
+            SpawnMenu();
+
             Notifier.Send(new Notification()
             {
-                Title = "Failed to Open Menu",
-                Message = "The Fusion menu does not exist! Please reinstall the Fusion Content mod.io mod!",
-                Type = NotificationType.ERROR,
+                Title = "Loading Fusion Menu",
+                Message = "Fusion Content found! Spawning the menu, click Fusion again in a sec.",
+                Type = NotificationType.INFORMATION,
                 SaveToMenu = false,
                 ShowPopup = true,
-                PopupLength = 6f,
+                PopupLength = 4f,
             });
 
-            FusionLogger.Error("Tried opening the menu, but it doesn't exist! Please reinstall the Fusion Content mod.io mod!");
             return;
         }
 
@@ -199,11 +282,20 @@ public static class MenuCreator
 
     private static void SpawnMenu()
     {
-        // Make sure the content is the right version
-        if (FusionPalletReferences.ValidateContentPallet() != FusionPalletReferences.PalletStatus.FOUND)
+        // Don't spawn duplicate menus
+        if (_isSpawningMenu || MenuGameObject != null)
         {
             return;
         }
+
+        // Make sure the content is the right version
+        if (FusionPalletReferences.ValidateContentPallet() != FusionPalletReferences.PalletStatus.FOUND)
+        {
+            FusionLogger.Warn("Tried spawning the Fusion menu, but Fusion Content isn't loaded yet!");
+            return;
+        }
+
+        _isSpawningMenu = true;
 
         // Register and spawn the menu spawnable
         var spawnable = LocalAssetSpawner.CreateSpawnable(FusionSpawnableReferences.FusionMenuReference);
@@ -215,6 +307,8 @@ public static class MenuCreator
 
     private static void OnMenuSpawned(Poolee poolee)
     {
+        _isSpawningMenu = false;
+
         // Get references to the UI Rig
         var uiRig = UIRig.Instance;
 
