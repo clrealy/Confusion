@@ -35,4 +35,4 @@ lists, you can [visit the repository.](https://github.com/Lakatrazz/Fusion-Lists
 
 ## Disclaimer
 
-#### THIS PROJECT IS NOT AFFILIATED WITH ANY OTHER MULTIPLAYER MODS OR STRESS LEVEL ZERO! This is its own standalone mod and shares no code with others, any similarities are coincidental!
+#### THIS PROJECT IS NOT AFFILIATED WITH ANY OTHER MULTIPLAYER MODS, STRESS LEVEL ZERO, CHECKERB0ARD, OR LAKATRAZZ!
